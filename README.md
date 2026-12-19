@@ -310,7 +310,8 @@ require("devdocs").setup({
 
 ## Tests
 
-```
+```bash
+make hooks              # once per clone: syntax on commit, tests on push
 make test               # plugin behavior (plenary)
 make check-examples     # compile-check every code example in notes/
 make check-examples-run # …also run full programs, diff ```text output

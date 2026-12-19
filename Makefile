@@ -13,3 +13,9 @@ check-examples-run:
 check: test check-examples
 
 .PHONY: test check-examples check-examples-run check
+
+# Check syntax on commit and run the tests on push. Once per clone.
+hooks:
+	git config core.hooksPath .githooks
+
+.PHONY: hooks
