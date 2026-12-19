@@ -1,0 +1,24 @@
+# devdocs.nvim: offline reference docs
+
+## Looking things up @docs @manual
+n: gK                           → Look up the symbol under the cursor (filetypes with a docset)
+:Devdocs                        → Browse every installed docset
+:Devdocs <query>                → Browse, already filtered
+:Devdocs <docset> [query]       → Browse one docset
+:DevdocsExamples [docset] [query] → Browse code examples from the notes
+
+## Inside a doc page @docs
+K / <CR> / <C-]> / gK           → Follow the reference under the cursor
+<Tab> / <S-Tab>                 → Next / previous link
+]c / [c                         → Next / previous code block
+gy                              → Copy the code block under the cursor
+<C-t>                           → Back to the previous page
+q / :q                          → Back one page; closes the window on the first page
+Q / :q!                         → Close the window
+<C-h> / g?                      → Help
+
+## Managing docsets @docs
+:DevdocsUpdate [docset]         → Download and convert docsets
+:DevdocsAdopt <docset>          → Copy a docset into manuals/ to refine it yourself
+:DevdocsNote                    → Write a note for the current page
+:checkhealth devdocs            → Check requirements and what is installed
