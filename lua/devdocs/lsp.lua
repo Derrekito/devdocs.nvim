@@ -26,13 +26,21 @@ end
 -- Candidates from a clangd hover markdown blob. Two shapes:
 --   variables:        "Type: `X (aka Y)`"
 --   keywords (auto):  no Type line; the deduced type sits alone in the
---                     trailing code fence, e.g. ```cpp\ndirectory_entry\n```
+--                     trailing code fence, e.g. ```cpp\ndirectory_entry\n```,
+--                     a typedef'd one with a comment: "X // aka: Y", where a
+--                     long Y continues on further comment lines
 function M.hover_candidates(markdown)
   if type(markdown) ~= "string" then return {} end
+  local aka
   local ty = markdown:match("Type: `([^`\n]+)`")
   if not ty then
     local fence = markdown:match("```%w*\n(.-)\n?```%s*$")
     if fence then
+      local before, comment = fence:match("^([^\n]-)%s*// aka: (.*)$")
+      if before then
+        fence = before
+        aka = comment:gsub("\n%s*//%s*", " ")
+      end
       local lines = {}
       for line in fence:gmatch("[^\n]+") do
         if not line:match("^%s*//") and line:match("%S") then
@@ -47,7 +55,7 @@ function M.hover_candidates(markdown)
   end
   if not ty then return {} end
   local primary = ty:match("^(.-)%s*%(aka%s") or ty
-  local aka = ty:match("%(aka%s+(.*)%)%s*$")
+  aka = aka or ty:match("%(aka%s+(.*)%)%s*$")
   local out = {}
   for _, raw in ipairs({ primary, aka }) do
     if raw then

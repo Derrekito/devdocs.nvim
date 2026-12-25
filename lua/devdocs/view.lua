@@ -436,6 +436,18 @@ end
 
 -- ── viewers ─────────────────────────────────────────────────────────────────
 
+-- Entries that share a page (the Lua manual, Python modules) are addressed by
+-- anchor: move to the entry's definition instead of staying at the top.
+local function jump_to_entry(name, path, code_blocks)
+  if not path:find("#", 1, true) then return end
+  local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+  local row = require("devdocs.anchor").locate(lines, name, code_blocks)
+  if row then
+    vim.api.nvim_win_set_cursor(0, { row, 0 })
+    vim.cmd("normal! zt")
+  end
+end
+
 -- Render the page as a man page (pandoc -> troff -> man -l) and hand the
 -- output to nvim's :Man machinery: troff typesetting, bold/underline
 -- highlights, gO section TOC. Returns false if any tool is missing/fails so
@@ -488,16 +500,15 @@ local function show_man(docset, name, path, md_file, push)
   -- (also overrides :Man!'s pager-mode q, which can quit nvim when this is
   -- the last window — close just the split instead)
   map_page_keys(buf, docset)
-  if path:find("#", 1, true) then
-    vim.fn.search("\\V" .. vim.fn.escape(name, "\\"), "cw")
-  end
+  jump_to_entry(name, path, vim.b[buf].devdocs_code_blocks or {})
   return true
 end
 
 -- Merged page content: the generated page plus any annotations from the
 -- configured notes_dirs (an absolute path is a custom notes page, served
 -- directly from its file). Both viewers and the :Devdocs previewer render
--- exactly these lines. Returns nil, file when the page file is absent.
+-- exactly these lines. Returns nil, file when the page file is absent; the
+-- third value says whether the lines differ from that file.
 function M.page_lines(docset, path)
   local custom = path:sub(1, 1) == "/"
   local file = custom and path
@@ -509,7 +520,17 @@ function M.page_lines(docset, path)
     table.insert(lines, "")
     vim.list_extend(lines, vim.fn.readfile(a))
   end
-  return lines, file, #annotations > 0
+  -- cppreference wraps zeros in zero-width spaces, which nvim draws as
+  -- <200b>. convert.py drops them; pages converted earlier still have them.
+  local changed = #annotations > 0
+  for i, line in ipairs(lines) do
+    local clean, n = line:gsub("\226\128\139", "")
+    if n > 0 then
+      lines[i] = clean
+      changed = true
+    end
+  end
+  return lines, file, changed
 end
 
 -- Show a page (path without #anchor). push=false means back-navigation
@@ -529,7 +550,7 @@ function M.show(docset, name, path, push)
       end
     end
   end
-  local lines, file, annotated = M.page_lines(docset, path)
+  local lines, file, changed = M.page_lines(docset, path)
   if not lines then
     vim.notify("devdocs: page missing: " .. file .. " — run :DevdocsUpdate " .. docset,
       vim.log.levels.WARN)
@@ -538,7 +559,7 @@ function M.show(docset, name, path, push)
 
   if cfg().viewer == "man" then
     local md_file, tmp = file, nil
-    if annotated then
+    if changed then
       tmp = vim.fn.tempname() .. ".md"
       vim.fn.writefile(lines, tmp)
       md_file = tmp
@@ -575,11 +596,7 @@ function M.show(docset, name, path, push)
   linkify(buf, docset)
   map_page_keys(buf, docset)
 
-  -- Single-page docsets (e.g. the Lua manual) address entries by anchor;
-  -- jump to the entry's name inside the page instead of staying at the top.
-  if path:find("#", 1, true) then
-    vim.fn.search("\\V" .. vim.fn.escape(name, "\\"), "cw")
-  end
+  jump_to_entry(name, path)
 end
 
 return M

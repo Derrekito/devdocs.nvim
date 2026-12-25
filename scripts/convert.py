@@ -311,7 +311,8 @@ def inline_one(c) -> str:
 # ── driver ───────────────────────────────────────────────────────────────────
 
 def convert(html: str) -> str:
-    soup = BeautifulSoup(html, "lxml")
+    # cppreference wraps zeros in zero-width spaces; editors show them as junk
+    soup = BeautifulSoup(re.sub("\u200b|&#8203;|&#x200b;|&ZeroWidthSpace;", "", html), "lxml")
     root = soup.body or soup
     text = "\n".join(blocks(root))
     text = re.sub(r"\n{3,}", "\n\n", text)

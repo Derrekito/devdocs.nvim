@@ -722,6 +722,22 @@ describe("LSP candidate resolution", function()
     assert.same({}, d._hover_candidates("### function `f`\n\n---\n```cpp\nvoid f(int x)\n```"))
   end)
 
+  it("strips the '// aka:' comment from auto hovers of typedef'd types", function()
+    local d = reload()
+    local function auto(fence)
+      return d._hover_candidates("### type-alias `auto`\n\n---\n```cpp\n" .. fence .. "\n```")
+    end
+    -- captured from real clangd 23
+    assert.same({ "std::ostringstream", "basic_ostringstream", "std::basic_ostringstream" },
+      auto("std::ostringstream // aka: basic_ostringstream<char>"))
+    assert.same({ "std::ostringstream", "basic_ostringstream", "std::basic_ostringstream" },
+      auto("std::ostringstream * // aka: basic_ostringstream<char> *"))
+    -- a long aka wraps onto further comment lines
+    assert.same({ "iterator", "std::iterator", "__gnu_cxx::__normal_iterator", "std::__gnu_cxx::__normal_iterator" },
+      auto("iterator // aka: __gnu_cxx::__normal_iterator<std::basic_string<char,\n"
+        .. "         // std::char_traits<char>> *,\n         // vector<int>>"))
+  end)
+
   it("builds qualified member candidates from symbolInfo", function()
     local d = reload()
     assert.same({ "std::basic_ostringstream::str" },
@@ -824,5 +840,83 @@ describe("convert.py", function()
     assert.is_truthy(out:match("```cpp\nvoid frob%( int x %);  // %(1%) %(since C%+%+17%)"), "dcl fence")
     assert.is_truthy(out:match("1%) Frobs `x` thoroughly%."), "overload line with inline code")
     assert.is_truthy(out:match("%*%*param%*%*"), "dl term bolded")
+  end)
+end)
+
+describe("anchored entries", function()
+  local PAGE = table.concat({
+    "# Manual", "",
+    "See `string.format` and `string.format()` for output.", "",
+    "```lua", "string.format('%q', x)", "```", "",
+    "### `string.formatter (x)`", "", "Other.", "",
+    "### `string.format (formatstring, ···)`", "", "Returns text.", "",
+    "## 2.11 – Coroutines", "", "Text.", "",
+    "**`class zlib.Compress`**", "",
+    "  **`copy()`**", "",
+    "**`class zlib.Decompress`**", "",
+    "  **`copy()`**", "",
+  }, "\n")
+
+  local function setup(viewer)
+    local dir = vim.fn.tempname()
+    write_file(dir .. "/m/index.json", vim.json.encode({ entries = {
+      { name = "string.format()", path = "index#pdf-string.format" },
+      { name = "Coroutines", path = "index#2.11" },
+      { name = "zlib.Decompress.copy()", path = "index#zlib.Decompress.copy" },
+      { name = "missing.thing()", path = "index#missing.thing" },
+    } }))
+    write_file(dir .. "/m/pages-md/index.md", PAGE)
+    local d = reload()
+    d.setup({ data_dir = dir, viewer = viewer, docsets = { m = { slug = "m", lang = "lua" } } })
+    return d
+  end
+
+  local function opened_line(d, word)
+    d.open(word, "m")
+    local line, row = vim.api.nvim_get_current_line(), vim.api.nvim_win_get_cursor(0)[1]
+    vim.cmd.close()
+    return line, row
+  end
+
+  it("open at the definition, not at an earlier mention or the top", function()
+    local d = setup("markdown")
+    assert.equals("### `string.format (formatstring, ···)`", (opened_line(d, "string.format")))
+    assert.equals("## 2.11 – Coroutines", (opened_line(d, "Coroutines")))
+    local _, row = opened_line(d, "zlib.Decompress.copy")
+    assert.equals(27, row, "short member name is looked up below its class")
+    _, row = opened_line(d, "missing.thing")
+    assert.equals(1, row, "unknown entries stay at the top")
+  end)
+
+  it("open at the definition in the man viewer too", function()
+    local d = setup("man")
+    assert.is_truthy(opened_line(d, "string.format"):match("^%s*string%.format %(formatstring"))
+    assert.is_truthy(opened_line(d, "Coroutines"):match("Coroutines%s*$"))
+  end)
+end)
+
+describe("zero-width spaces", function()
+  local ZWSP = "\226\128\139"
+
+  it("are dropped by the converter", function()
+    local dir = vim.fn.tempname()
+    write_file(dir .. "/pages/z.html",
+      "<html><body><p>or <code>" .. ZWSP .. "0" .. ZWSP .. "</code></p></body></html>")
+    local out = vim.fn.system({ "python", vim.fn.getcwd() .. "/scripts/convert.py", dir, "z" })
+    assert.equals("or `0`", vim.trim(out))
+  end)
+
+  it("are hidden on pages converted earlier, in both viewers", function()
+    for _, viewer in ipairs({ "markdown", "man" }) do
+      local d = reload()
+      local dir = make_fixture()
+      write_file(dir .. "/cpp/pages-md/utility/foo.md", "# std::foo\n\nor `" .. ZWSP .. "0" .. ZWSP .. "` here\n")
+      d.setup({ data_dir = dir, viewer = viewer })
+      d.open("std::foo", "cpp")
+      local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+      vim.cmd.close()
+      assert.is_truthy(text:find("here", 1, true), viewer)
+      assert.is_falsy(text:find(ZWSP, 1, true), viewer .. " shows a zero-width space")
+    end
   end)
 end)
